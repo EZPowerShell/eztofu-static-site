@@ -1,0 +1,32 @@
+name: validate
+on:
+  pull_request:
+    branches: [ "main" ]
+  push:
+    branches: [ "main" ]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: opentofu/setup-opentofu@v2
+        with:
+          tofu_version: 1.13.x
+
+      - name: tofu fmt
+        run: tofu fmt -check -recursive
+
+      - name: tofu validate (module)
+        run: |
+          tofu init -backend=false -input=false
+          tofu validate
+
+      # Validates the example against this commit rather than the published tag
+      - name: tofu validate (examples/basic)
+        working-directory: examples/basic
+        run: |
+          sed -i 's|source = "git::https://github.com/EZPowerShell/eztofu-static-site.git?ref=.*"|source = "../../"|' main.tf
+          tofu init -backend=false -input=false
+          tofu validate
