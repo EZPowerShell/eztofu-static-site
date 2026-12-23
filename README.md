@@ -28,7 +28,7 @@ provider "aws" {
 }
 
 module "static_site" {
-  source = "git::https://github.com/EZPowerShell/eztofu-static-site.git?ref=v1.0.0"
+  source = "git::https://github.com/EZPowerShell/eztofu-static-site.git?ref=v0.1.0"
 
   providers = {
     aws           = aws
@@ -87,7 +87,7 @@ Only `domain_name` is required. Everything else is optional.
 
 ```hcl
 module "static_site" {
-  source = "git::https://github.com/EZPowerShell/eztofu-static-site.git?ref=v1.0.0"
+  source = "git::https://github.com/EZPowerShell/eztofu-static-site.git?ref=v0.1.0"
 
   providers = {
     aws           = aws
