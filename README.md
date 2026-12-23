@@ -126,6 +126,7 @@ module "static_site" {
 | Lower cost, North America and Europe only | default (`PriceClass_100`) |
 | Faster for visitors worldwide | `cloudfront_price_class = "PriceClass_All"` |
 | Cap the cost of a traffic flood | `traffic_shutoff_enabled = true`, `traffic_shutoff_email = "you@example.com"` ([details](#traffic-shutoff)) |
+| Get an email when CloudFront starts costing money | Call [`modules/cloudfront-budget`](modules/cloudfront-budget) once per account |
 | No security headers | `cloudfront_response_headers_policy_id = null` |
 
 ### Traffic shutoff
@@ -142,8 +143,8 @@ two CloudWatch alarms watch the distribution, and if either passes its threshold
   a new apply. Any apply re-enables it, so pause automated applies during an attack.
 - **Anyone able to send enough traffic can take the site offline.** Use a WAF rate limit
   or a CloudFront flat-rate plan instead for sites that must stay up.
-- **It does not catch slow floods** that stay under the thresholds. Add an AWS Budget
-  for the account as a backstop.
+- **It does not catch slow floods** that stay under the thresholds. Add the
+  [`cloudfront-budget`](modules/cloudfront-budget) module once per account as a backstop.
 - **Cost:** two CloudWatch alarms per site. The Lambda function and emails are
   effectively free at this volume.
 

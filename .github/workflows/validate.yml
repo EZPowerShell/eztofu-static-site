@@ -23,6 +23,12 @@ jobs:
           tofu init -backend=false -input=false
           tofu validate
 
+      - name: tofu validate (modules/cloudfront-budget)
+        working-directory: modules/cloudfront-budget
+        run: |
+          tofu init -backend=false -input=false
+          tofu validate
+
       # Validates the example against this commit rather than the published tag
       - name: tofu validate (examples/basic)
         working-directory: examples/basic
