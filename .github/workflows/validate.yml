@@ -10,8 +10,8 @@ jobs:
   validate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: opentofu/setup-opentofu@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
         with:
           tofu_version: 1.13.x
 
@@ -19,6 +19,12 @@ jobs:
         run: tofu fmt -check -recursive
 
       - name: tofu validate (module)
+        run: |
+          tofu init -backend=false -input=false
+          tofu validate
+
+      - name: tofu validate (modules/cloudfront-budget)
+        working-directory: modules/cloudfront-budget
         run: |
           tofu init -backend=false -input=false
           tofu validate

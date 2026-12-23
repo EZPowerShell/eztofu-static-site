@@ -50,7 +50,7 @@ GitHub.
    URL `https://token.actions.githubusercontent.com`, audience `sts.amazonaws.com`.
 
 2. **Create a deploy role** with this trust policy. Replace `OWNER/REPO` with the
-   repository that holds the site:
+   repository that holds the site, and `OWNER_ID` and `REPO_ID` with its numeric IDs:
 
    ```json
    {
@@ -60,18 +60,27 @@ GitHub.
        "Principal": { "Federated": "arn:aws:iam::<ACCOUNT_ID>:oidc-provider/token.actions.githubusercontent.com" },
        "Action": "sts:AssumeRoleWithWebIdentity",
        "Condition": {
-         "StringEquals": { "token.actions.githubusercontent.com:aud": "sts.amazonaws.com" },
-         "StringLike":   { "token.actions.githubusercontent.com:sub": "repo:OWNER/REPO:ref:refs/heads/main" }
+         "StringEquals": {
+           "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+           "token.actions.githubusercontent.com:sub": "repo:OWNER@OWNER_ID/REPO@REPO_ID:ref:refs/heads/main"
+         }
        }
      }]
    }
    ```
 
-   Some repositories receive a subject that includes immutable IDs, such as
-   `repo:OWNER@12345/REPO@67890:ref:refs/heads/main`. If the workflow fails with
+   Print the exact subject for your repository with:
+
+   ```
+   gh api repos/OWNER/REPO --jq '"repo:\(.owner.login)@\(.owner.id)/\(.name)@\(.id):ref:refs/heads/main"'
+   ```
+
+   Older repositories may still use the form without IDs,
+   `repo:OWNER/REPO:ref:refs/heads/main`. If the workflow fails with
    *Not authorized to perform sts:AssumeRoleWithWebIdentity*, find the
-   `AssumeRoleWithWebIdentity` event in CloudTrail, copy the subject from
-   `userIdentity.userName`, and use that format in the condition.
+   `AssumeRoleWithWebIdentity` event in CloudTrail and copy the subject from
+   `userIdentity.userName`. Keep `StringEquals` and avoid wildcards: `repo:OWNER*`
+   would also match other people's accounts that start with the same name.
 
 3. **Give the role permission to publish**:
 

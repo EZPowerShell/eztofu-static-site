@@ -1,0 +1,9 @@
+version: 2
+updates:
+  # Actions are pinned to commits, so updates have to be proposed explicitly
+  - package-ecosystem: github-actions
+    directories:
+      - "/"
+      - "/examples/basic/.github/workflows"
+    schedule:
+      interval: monthly

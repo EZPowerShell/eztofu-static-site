@@ -50,7 +50,8 @@ publishes it, is in [`examples/basic`](examples/basic).
 
 ## Prerequisites
 
-1. **OpenTofu or Terraform 1.10 or later**, with the AWS provider `~> 5.0`.
+1. **OpenTofu or Terraform 1.10 or later**, with the AWS provider `~> 5.0`
+   and the archive provider `~> 2.4` (installed by `init`).
 2. **A public Route 53 hosted zone for the domain**, already delegated from your
    registrar (the registrar's name servers must be the zone's four `NS` values).
    The module looks the zone up by name, or uses `route53_zone_id` if you pass it.
@@ -65,11 +66,15 @@ publishes it, is in [`examples/basic`](examples/basic).
 
    | Service | Actions |
    |---|---|
-   | S3 | `s3:CreateBucket`, `s3:DeleteBucket`, `s3:Get*`, `s3:List*`, `s3:PutBucketPolicy`, `s3:DeleteBucketPolicy`, `s3:PutBucketPublicAccessBlock`, `s3:PutBucketVersioning`, `s3:PutBucketTagging` |
-   | CloudFront | `cloudfront:CreateDistribution`, `cloudfront:UpdateDistribution`, `cloudfront:DeleteDistribution`, `cloudfront:GetDistribution`, `cloudfront:TagResource`, `cloudfront:ListTagsForResource`, `cloudfront:CreateOriginAccessControl`, `cloudfront:GetOriginAccessControl`, `cloudfront:UpdateOriginAccessControl`, `cloudfront:DeleteOriginAccessControl` |
-   | ACM (us-east-1) | `acm:RequestCertificate`, `acm:DescribeCertificate`, `acm:DeleteCertificate`, `acm:AddTagsToCertificate`, `acm:ListTagsForCertificate` |
+   | S3 | `s3:CreateBucket`, `s3:DeleteBucket`, `s3:Get*`, `s3:List*`, `s3:PutBucketPolicy`, `s3:DeleteBucketPolicy`, `s3:PutBucketPublicAccessBlock`, `s3:PutBucketVersioning`, `s3:PutBucketTagging`; with `bucket_force_destroy` also `s3:DeleteObject`, `s3:DeleteObjectVersion` |
+   | CloudFront | `cloudfront:CreateDistribution`, `cloudfront:UpdateDistribution`, `cloudfront:DeleteDistribution`, `cloudfront:GetDistribution`, `cloudfront:TagResource`, `cloudfront:UntagResource`, `cloudfront:ListTagsForResource`, `cloudfront:CreateOriginAccessControl`, `cloudfront:GetOriginAccessControl`, `cloudfront:UpdateOriginAccessControl`, `cloudfront:DeleteOriginAccessControl` |
+   | ACM (us-east-1) | `acm:RequestCertificate`, `acm:DescribeCertificate`, `acm:DeleteCertificate`, `acm:AddTagsToCertificate`, `acm:RemoveTagsFromCertificate`, `acm:ListTagsForCertificate` |
    | Route 53 | `route53:ListHostedZones`, `route53:ListHostedZonesByName`, `route53:GetHostedZone`, `route53:ListResourceRecordSets`, `route53:ChangeResourceRecordSets`, `route53:GetChange`, `route53:ListTagsForResource` |
    | WAF (optional) | `wafv2:GetWebACL` when `cloudfront_web_acl_id` is set |
+   | Traffic shutoff (optional) | Create, read, update, tag and delete on the `<site>-traffic-shutoff` SNS topic, IAM role (plus `iam:PassRole`), Lambda function, log group and CloudWatch alarms |
+
+   Limit the S3 actions to the site bucket, and `route53:ChangeResourceRecordSets`
+   to the site's hosted zone. `s3:Get*` on `*` can also read your state files.
 
 6. **For automated deploys only**: an IAM role your CI can assume, allowed
    `s3:PutObject`, `s3:DeleteObject` and `s3:ListBucket` on the bucket and
@@ -99,8 +104,9 @@ module "static_site" {
   cloudfront_geo_restriction_locations = ["US", "CA"]
   cloudfront_geo_restriction_type      = "whitelist"
 
-  # Add the AWS managed security headers (HSTS, X-Frame-Options, ...)
-  cloudfront_response_headers_policy_id = "67f7725c-6f97-4210-82d7-5512b31e9d03"
+  # Take the site offline and email you if traffic floods
+  traffic_shutoff_email   = "you@example.com"
+  traffic_shutoff_enabled = true
 
   tags = {
     Project = "my-site"
@@ -119,6 +125,36 @@ module "static_site" {
 | Single-page app that routes every path to `index.html` | `cloudfront_error_page_path = "/index.html"`, `cloudfront_error_response_code = 200` |
 | Lower cost, North America and Europe only | default (`PriceClass_100`) |
 | Faster for visitors worldwide | `cloudfront_price_class = "PriceClass_All"` |
+| Cap the cost of a traffic flood | `traffic_shutoff_enabled = true`, `traffic_shutoff_email = "you@example.com"` ([details](#traffic-shutoff)) |
+| Get an email when CloudFront starts costing money | Call [`modules/cloudfront-budget`](modules/cloudfront-budget) once per account |
+| No security headers | `cloudfront_response_headers_policy_id = null` |
+
+### Traffic shutoff
+
+CloudFront bills for traffic with no spending cap. With `traffic_shutoff_enabled = true`,
+two CloudWatch alarms watch the distribution, and if either passes its threshold in a
+5-minute window a Lambda function disables the distribution and you get an email.
+
+- **Confirm the subscription.** AWS emails a confirmation link after the first apply;
+  until you click it, no alerts reach you. The shutoff itself works either way.
+- **It is not instant.** Allow roughly 5-15 minutes for metrics, the alarm and
+  CloudFront's own rollout. Traffic served in that time is still billed.
+- **The site stays offline until you bring it back**, from the CloudFront console or with
+  a new apply. Any apply re-enables it, so pause automated applies during an attack.
+- **Anyone able to send enough traffic can take the site offline.** Use a WAF rate limit
+  or a CloudFront flat-rate plan instead for sites that must stay up.
+- **It does not catch slow floods** that stay under the thresholds. Add the
+  [`cloudfront-budget`](modules/cloudfront-budget) module once per account as a backstop.
+- **Cost:** two CloudWatch alarms per site. The Lambda function and emails are
+  effectively free at this volume.
+
+Test it once, which really does take the site offline:
+
+```
+aws cloudwatch set-alarm-state --region us-east-1 \
+  --alarm-name example-com-traffic-shutoff-bytes \
+  --state-value ALARM --state-reason "Testing the shutoff"
+```
 
 ## Inputs
 
@@ -143,13 +179,17 @@ module "static_site" {
 | `cloudfront_ipv6_enabled` | Serve over IPv6 and create AAAA records. | `bool` | `true` | no |
 | `cloudfront_minimum_protocol_version` | Minimum TLS policy for viewers. | `string` | `"TLSv1.2_2021"` | no |
 | `cloudfront_price_class` | `PriceClass_100`, `PriceClass_200` or `PriceClass_All`. | `string` | `"PriceClass_100"` | no |
-| `cloudfront_response_headers_policy_id` | Response headers policy for the default behavior. | `string` | `null` | no |
+| `cloudfront_response_headers_policy_id` | Response headers policy for the default behavior. `null` adds none. | `string` | Managed-SecurityHeadersPolicy | no |
 | `cloudfront_viewer_protocol_policy` | `redirect-to-https`, `https-only` or `allow-all`. | `string` | `"redirect-to-https"` | no |
 | `cloudfront_web_acl_id` | WAFv2 web ACL ARN (scope `CLOUDFRONT`) to attach. | `string` | `null` | no |
 | `route53_records_enabled` | Create A/AAAA alias records for every hostname. | `bool` | `true` | no |
 | `route53_zone_id` | Public hosted zone ID. `null` looks it up by `route53_zone_name`. | `string` | `null` | no |
 | `route53_zone_name` | Hosted zone to look up. Defaults to `domain_name`. | `string` | `null` | no |
 | `tags` | Tags applied to every taggable resource. | `map(string)` | `{}` | no |
+| `traffic_shutoff_bytes_threshold` | Bytes served in 5 minutes above which the site is shut off. | `number` | `5000000000` | no |
+| `traffic_shutoff_email` | Address emailed on a shutoff. Required when the shutoff is enabled. | `string` | `null` | no |
+| `traffic_shutoff_enabled` | Take the site offline when traffic passes either threshold. | `bool` | `false` | no |
+| `traffic_shutoff_requests_threshold` | Requests in 5 minutes above which the site is shut off. | `number` | `250000` | no |
 
 Inputs are validated at plan time: hostnames, bucket names, ARNs, enum values,
 and combinations such as a geo restriction type without countries all fail
@@ -181,6 +221,7 @@ before anything is created.
 | `aws_cloudfront_distribution` | |
 | `aws_acm_certificate` + `aws_acm_certificate_validation` | Only when `certificate_arn` is `null`. |
 | `aws_route53_record` | Certificate validation records, plus A/AAAA aliases when `route53_records_enabled`. |
+| SNS topic and subscription, IAM role, Lambda function, log group, 2 CloudWatch alarms | Only when `traffic_shutoff_enabled`. The function can only read and update this distribution. |
 
 ## Notes
 
@@ -195,4 +236,7 @@ before anything is created.
 - **Deploys need a cache invalidation.** The default cache policy caches objects
   for up to a day; run `aws cloudfront create-invalidation --paths "/*"` after
   uploading (the example workflow does this).
+- **Security headers are on by default**, using the AWS managed SecurityHeadersPolicy.
+  It sends HSTS, so browsers that have visited will insist on HTTPS for a year, and it
+  blocks other sites from framing yours. It does not set a Content-Security-Policy.
 - **Destroying** fails while the bucket has objects unless `bucket_force_destroy = true`.

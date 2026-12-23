@@ -223,9 +223,9 @@ variable "cloudfront_price_class" {
 }
 
 variable "cloudfront_response_headers_policy_id" {
-  description = "Response headers policy for the default behavior, e.g. 67f7725c-6f97-4210-82d7-5512b31e9d03 for the AWS managed SecurityHeadersPolicy. Null adds none."
+  description = "Response headers policy for the default behavior. Defaults to the AWS managed SecurityHeadersPolicy (HSTS, nosniff, X-Frame-Options, Referrer-Policy). Null adds none."
   type        = string
-  default     = null
+  default     = "67f7725c-6f97-4210-82d7-5512b31e9d03"
 }
 
 variable "cloudfront_viewer_protocol_policy" {
@@ -285,4 +285,52 @@ variable "tags" {
   description = "Map of tags to apply to all taggable resources."
   type        = map(string)
   default     = {}
+}
+
+# -----------------------------------------------------------------------------
+# Optional — traffic shutoff
+# -----------------------------------------------------------------------------
+
+variable "traffic_shutoff_bytes_threshold" {
+  description = "Bytes served in 5 minutes above which the site is shut off. The default, 5 GB, is roughly 10,000 views of a 500 KB page."
+  type        = number
+  default     = 5000000000
+
+  validation {
+    condition     = var.traffic_shutoff_bytes_threshold > 0
+    error_message = "traffic_shutoff_bytes_threshold must be greater than zero."
+  }
+}
+
+variable "traffic_shutoff_email" {
+  description = "Address emailed when the site is shut off. Required when traffic_shutoff_enabled is true; AWS sends a confirmation link that must be clicked."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.traffic_shutoff_email == null ? true : can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", var.traffic_shutoff_email))
+    error_message = "traffic_shutoff_email must be an email address."
+  }
+}
+
+variable "traffic_shutoff_enabled" {
+  description = "Take the site offline automatically when traffic passes either threshold, to cap the cost of a flood. It stays offline until re-enabled."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.traffic_shutoff_enabled || var.traffic_shutoff_email != null
+    error_message = "Set traffic_shutoff_email when traffic_shutoff_enabled is true, or the site could go offline without anyone knowing."
+  }
+}
+
+variable "traffic_shutoff_requests_threshold" {
+  description = "Requests in 5 minutes above which the site is shut off. Catches floods of small responses that stay under the bytes threshold."
+  type        = number
+  default     = 250000
+
+  validation {
+    condition     = var.traffic_shutoff_requests_threshold > 0
+    error_message = "traffic_shutoff_requests_threshold must be greater than zero."
+  }
 }

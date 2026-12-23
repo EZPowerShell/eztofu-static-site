@@ -160,3 +160,118 @@ resource "aws_route53_record" "site" {
     zone_id                = aws_cloudfront_distribution.this.hosted_zone_id
   }
 }
+
+# -----------------------------------------------------------------------------
+# Traffic shutoff: alarm -> Lambda disables the distribution, SNS emails
+# CloudFront only publishes metrics in us-east-1, so everything here lives there
+# -----------------------------------------------------------------------------
+
+resource "aws_sns_topic" "traffic_shutoff" {
+  count    = var.traffic_shutoff_enabled ? 1 : 0
+  provider = aws.us_east_1
+
+  name = local.traffic_shutoff_name
+  tags = var.tags
+}
+
+resource "aws_sns_topic_subscription" "traffic_shutoff" {
+  count    = var.traffic_shutoff_enabled ? 1 : 0
+  provider = aws.us_east_1
+
+  endpoint  = var.traffic_shutoff_email
+  protocol  = "email"
+  topic_arn = aws_sns_topic.traffic_shutoff[0].arn
+}
+
+resource "aws_iam_role" "traffic_shutoff" {
+  count = var.traffic_shutoff_enabled ? 1 : 0
+
+  name               = local.traffic_shutoff_name
+  assume_role_policy = data.aws_iam_policy_document.traffic_shutoff_trust[0].json
+  tags               = var.tags
+}
+
+resource "aws_iam_role_policy" "traffic_shutoff" {
+  count = var.traffic_shutoff_enabled ? 1 : 0
+
+  name   = "traffic-shutoff"
+  policy = data.aws_iam_policy_document.traffic_shutoff[0].json
+  role   = aws_iam_role.traffic_shutoff[0].id
+}
+
+# Created here because Lambda would otherwise create one that never expires
+resource "aws_cloudwatch_log_group" "traffic_shutoff" {
+  count    = var.traffic_shutoff_enabled ? 1 : 0
+  provider = aws.us_east_1
+
+  name              = "/aws/lambda/${local.traffic_shutoff_name}"
+  retention_in_days = 30
+  tags              = var.tags
+}
+
+resource "aws_lambda_function" "traffic_shutoff" {
+  count    = var.traffic_shutoff_enabled ? 1 : 0
+  provider = aws.us_east_1
+
+  depends_on = [
+    aws_cloudwatch_log_group.traffic_shutoff,
+    aws_iam_role_policy.traffic_shutoff,
+  ]
+
+  function_name    = local.traffic_shutoff_name
+  architectures    = ["arm64"]
+  description      = "Disables the CloudFront distribution for ${var.domain_name} when a traffic alarm fires"
+  filename         = data.archive_file.traffic_shutoff[0].output_path
+  handler          = "traffic_shutoff.handler"
+  role             = aws_iam_role.traffic_shutoff[0].arn
+  runtime          = "python3.13"
+  source_code_hash = data.archive_file.traffic_shutoff[0].output_base64sha256
+  tags             = var.tags
+  timeout          = 60
+
+  environment {
+    variables = {
+      DISTRIBUTION_ID = aws_cloudfront_distribution.this.id
+      SITE            = var.domain_name
+      TOPIC_ARN       = aws_sns_topic.traffic_shutoff[0].arn
+    }
+  }
+}
+
+resource "aws_lambda_permission" "traffic_shutoff" {
+  for_each = local.traffic_shutoff_alarms
+  provider = aws.us_east_1
+
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.traffic_shutoff[0].function_name
+  principal     = "lambda.alarms.cloudwatch.amazonaws.com"
+  source_arn    = aws_cloudwatch_metric_alarm.traffic_shutoff[each.key].arn
+  statement_id  = "alarm-${each.key}"
+}
+
+resource "aws_cloudwatch_metric_alarm" "traffic_shutoff" {
+  for_each = local.traffic_shutoff_alarms
+  provider = aws.us_east_1
+
+  alarm_name        = "${local.traffic_shutoff_name}-${each.key}"
+  alarm_description = "Shuts off ${var.domain_name}: more than ${each.value.threshold} ${each.key} in 5 minutes"
+  # The topic is notified directly too, so an email still goes out if the function fails
+  alarm_actions = [
+    aws_lambda_function.traffic_shutoff[0].arn,
+    aws_sns_topic.traffic_shutoff[0].arn,
+  ]
+  comparison_operator = "GreaterThanThreshold"
+  evaluation_periods  = 1
+  metric_name         = each.value.metric_name
+  namespace           = "AWS/CloudFront"
+  period              = 300
+  statistic           = "Sum"
+  tags                = var.tags
+  threshold           = each.value.threshold
+  treat_missing_data  = "notBreaching"
+
+  dimensions = {
+    DistributionId = aws_cloudfront_distribution.this.id
+    Region         = "Global"
+  }
+}

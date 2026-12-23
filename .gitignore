@@ -24,3 +24,6 @@ terraform.rc
 
 # Reusable module: callers own their dependency lock file
 .terraform.lock.hcl
+
+# Lambda package built at plan time
+build/

@@ -25,4 +25,11 @@ locals {
   route53_zone_id = var.route53_zone_id != null ? var.route53_zone_id : one(data.aws_route53_zone.this[*].zone_id)
   # The zone is only needed to validate a module-created certificate or to write site records
   route53_zone_lookup = var.route53_zone_id == null && (local.certificate_create || var.route53_records_enabled)
+
+  traffic_shutoff_alarms = var.traffic_shutoff_enabled ? {
+    bytes    = { metric_name = "BytesDownloaded", threshold = var.traffic_shutoff_bytes_threshold }
+    requests = { metric_name = "Requests", threshold = var.traffic_shutoff_requests_threshold }
+  } : {}
+  # Lambda and IAM names allow 64 characters and no dots in function names
+  traffic_shutoff_name = "${substr(replace(var.domain_name, ".", "-"), 0, 48)}-traffic-shutoff"
 }
