@@ -6,7 +6,7 @@ ignores every other service, and one budget covers all of your sites, so call it
 
 ```hcl
 module "cloudfront_budget" {
-  source = "git::https://github.com/EZPowerShell/eztofu-static-site.git//modules/cloudfront-budget?ref=v1.0.0"
+  source = "git::https://github.com/EZPowerShell/eztofu-static-site.git//modules/cloudfront-budget?ref=v0.1.0"
 
   email = "you@example.com"
 }
