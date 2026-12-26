@@ -9,7 +9,7 @@ terraform {
 
     aws = {
       source  = "hashicorp/aws"
-      version = "~> 5.76" # first release that accepts the python3.13 Lambda runtime
+      version = "~> 6.69"
 
       # CloudFront only accepts ACM certificates issued in us-east-1
       configuration_aliases = [aws.us_east_1]
