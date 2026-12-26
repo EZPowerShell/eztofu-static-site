@@ -12,6 +12,19 @@ locals {
   }
 
   cloudfront_error_codes = var.cloudfront_error_page_path == null ? [] : [403, 404]
+  # The same three rule groups as CloudFront's one-click WAF protections
+  cloudfront_free_plan_managed_rules = [
+    "AWSManagedRulesAmazonIpReputationList",
+    "AWSManagedRulesCommonRuleSet",
+    "AWSManagedRulesKnownBadInputsRuleSet",
+  ]
+  # Web ACL names can't contain dots and are limited to 128 characters
+  cloudfront_free_plan_name = "${substr(replace(var.domain_name, ".", "-"), 0, 118)}-free-plan"
+  cloudfront_web_acl_arn = (
+    var.cloudfront_free_plan_enabled
+    ? one(aws_wafv2_web_acl.cloudfront_free_plan[*].arn)
+    : var.cloudfront_web_acl_id
+  )
 
   domain_aliases   = var.domain_aliases == null ? ["www.${var.domain_name}"] : var.domain_aliases
   domain_hostnames = concat([var.domain_name], local.domain_aliases)

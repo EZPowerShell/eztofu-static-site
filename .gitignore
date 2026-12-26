@@ -18,6 +18,10 @@ override.tf.json
 # Plan output
 *tfplan*
 
+# Variable values, which may be private
+*.tfvars
+*.tfvars.json
+
 # CLI configuration files
 .terraformrc
 terraform.rc

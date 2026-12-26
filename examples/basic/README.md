@@ -7,6 +7,7 @@ that publishes it when you push changes to `main`.
 examples/basic/
 ├── main.tf                          module call; set domain_name and region here
 ├── providers.tf                     AWS providers
+├── .gitignore                       keeps state and plan files out of Git
 ├── outputs.tf                       values the deploy workflow needs
 ├── site/                            the website (index.html, 404.html)
 └── .github/workflows/deploy-site.yml  syncs site/ to S3 and invalidates CloudFront
@@ -23,7 +24,7 @@ first, including the Route 53 hosted zone for your domain.
 1. In `main.tf`, set `domain_name` to your domain and `region` to the region the
    bucket should live in.
 2. Add a backend block to `providers.tf` if you want remote state. The example
-   uses local state.
+   uses local state, which `.gitignore` keeps out of Git, so back it up yourself.
 3. Run:
 
    ```

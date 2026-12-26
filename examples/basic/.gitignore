@@ -1,0 +1,12 @@
+# State and plans can contain sensitive values
+*.tfstate
+*.tfstate.*
+*tfplan*
+*.tfvars
+*.tfvars.json
+
+.terraform/
+crash.log
+crash.*.log
+
+# Commit .terraform.lock.hcl so every run uses the same provider versions

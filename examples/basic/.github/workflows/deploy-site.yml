@@ -4,9 +4,7 @@ on:
     branches: [ "main" ]
     paths: [ "site/**", ".github/workflows/deploy-site.yml" ]
   workflow_dispatch:
-permissions:
-  id-token: write
-  contents: read
+permissions: {}
 concurrency:
   group: deploy-site
   cancel-in-progress: false
@@ -14,9 +12,14 @@ jobs:
   deploy:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # sign in to AWS with OpenID Connect
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
@@ -26,7 +29,11 @@ jobs:
           role-session-name: deploy-site
 
       - name: Sync to S3
-        run: aws s3 sync site/ "s3://${{ vars.SITE_BUCKET }}/" --delete
+        env:
+          SITE_BUCKET: ${{ vars.SITE_BUCKET }}
+        run: aws s3 sync site/ "s3://$SITE_BUCKET/" --delete
 
       - name: Invalidate CloudFront cache
-        run: aws cloudfront create-invalidation --distribution-id "${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}" --paths "/*"
+        env:
+          DISTRIBUTION_ID: ${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}
+        run: aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION_ID" --paths "/*"
