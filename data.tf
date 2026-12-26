@@ -63,7 +63,7 @@ data "aws_iam_policy_document" "traffic_shutoff" {
     resources = [aws_sns_topic.traffic_shutoff[0].arn]
   }
 
-  # Updating a distribution that has a web ACL attached also reads the web ACL
+  # Updating a distribution with a web ACL also needs permission to read the ACL
   dynamic "statement" {
     for_each = var.cloudfront_web_acl_id == null ? [] : [var.cloudfront_web_acl_id]
 

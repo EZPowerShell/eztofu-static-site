@@ -1,5 +1,5 @@
 # -----------------------------------------------------------------------------
-# basic — eztofu-static-site with every optional input left at its default
+# Basic example: eztofu-static-site with the default settings
 # -----------------------------------------------------------------------------
 
 locals {

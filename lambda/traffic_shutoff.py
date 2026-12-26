@@ -32,7 +32,7 @@ def disable(distribution_id):
             )
             return True
         except ClientError as error:
-            # Both alarms can fire together; whoever loses the race re-reads and tries again
+            # Both alarms can fire at once. If something else updated the distribution first, try again
             stale = error.response["Error"]["Code"] in ("InvalidIfMatchVersion", "PreconditionFailed")
             if not stale or attempt == MAX_ATTEMPTS:
                 raise

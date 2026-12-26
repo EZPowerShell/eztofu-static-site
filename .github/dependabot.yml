@@ -1,6 +1,6 @@
 version: 2
 updates:
-  # Actions are pinned to commits, so updates have to be proposed explicitly
+  # Actions are pinned to commits, so they only update when Dependabot opens a PR
   - package-ecosystem: github-actions
     directories:
       - "/"
