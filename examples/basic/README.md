@@ -1,28 +1,28 @@
 # Basic example
 
-A minimal static site deployed with `eztofu-static-site`, plus a GitHub Actions
-workflow that publishes the site on every push to `main`.
+A small static site hosted with `eztofu-static-site`, plus a GitHub Actions workflow
+that publishes it when you push changes to `main`.
 
 ```
 examples/basic/
-├── main.tf                          module call; the only value to change is domain_name
-├── providers.tf                     default provider + the us_east_1 alias the module needs
+├── main.tf                          module call; set domain_name and region here
+├── providers.tf                     AWS providers
 ├── outputs.tf                       values the deploy workflow needs
 ├── site/                            the website (index.html, 404.html)
 └── .github/workflows/deploy-site.yml  syncs site/ to S3 and invalidates CloudFront
 ```
 
-The workflow only runs when this folder is the root of its own repository, so
-copy the folder to a new repo to use it.
+Copy this folder to the root of a new repo to use it. The workflow won't run from a
+subfolder.
 
 ## 1. Create the infrastructure
 
-Complete the [module prerequisites](../../README.md#prerequisites) first; at a
-minimum, the Route 53 hosted zone for your domain must exist and be delegated.
+Complete the [module prerequisites](https://github.com/EZPowerShell/eztofu-static-site#prerequisites)
+first, including the Route 53 hosted zone for your domain.
 
 1. In `main.tf`, set `domain_name` to your domain and `region` to the region the
    bucket should live in.
-2. Add a backend block to `providers.tf` if you want remote state; this example
+2. Add a backend block to `providers.tf` if you want remote state. The example
    uses local state.
 3. Run:
 
@@ -43,8 +43,8 @@ minimum, the Route 53 hosted zone for your domain must exist and be delegated.
 
 ## 2. Let GitHub Actions publish the site
 
-The workflow signs in to AWS with OpenID Connect, so no access keys are stored in
-GitHub.
+The workflow signs in to AWS with OpenID Connect, so you don't need to store access keys
+in GitHub.
 
 1. **Add GitHub as an identity provider in IAM** (once per AWS account): provider
    URL `https://token.actions.githubusercontent.com`, audience `sts.amazonaws.com`.
@@ -108,7 +108,7 @@ GitHub.
    ```
 
 4. **Add repository variables** under Settings > Secrets and variables > Actions >
-   Variables. None of these are secret:
+   Variables:
 
    | Variable | Value |
    |---|---|

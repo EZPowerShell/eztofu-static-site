@@ -30,6 +30,6 @@ locals {
     bytes    = { metric_name = "BytesDownloaded", threshold = var.traffic_shutoff_bytes_threshold }
     requests = { metric_name = "Requests", threshold = var.traffic_shutoff_requests_threshold }
   } : {}
-  # Lambda and IAM names allow 64 characters and no dots in function names
+  # Function names can't contain dots, and Lambda and IAM names are limited to 64 characters
   traffic_shutoff_name = "${substr(replace(var.domain_name, ".", "-"), 0, 48)}-traffic-shutoff"
 }
