@@ -231,3 +231,7 @@ aws cloudwatch set-alarm-state --region us-east-1 \
   It sends HSTS, so returning visitors' browsers only use HTTPS for a year, and it stops
   other sites from framing yours. It does not set a Content-Security-Policy.
 - **Destroy fails while the bucket has files in it**, unless `bucket_force_destroy = true`.
+
+## License
+
+[MIT](LICENSE)
