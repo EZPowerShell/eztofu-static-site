@@ -49,7 +49,8 @@ a GitHub Actions workflow that publishes it.
 
 ## Prerequisites
 
-1. **OpenTofu or Terraform 1.10 or later**, with version 5 of the AWS provider.
+1. **OpenTofu or Terraform 1.10 or later**, with version 5.76 or later of the
+   AWS provider. Version 6 is not supported yet.
 2. **A public Route 53 hosted zone for the domain.** Set the name servers at your
    registrar to the zone's four `NS` values before the first apply. ACM validates the
    certificate through this zone, so the apply waits up to 75 minutes for DNS to work.

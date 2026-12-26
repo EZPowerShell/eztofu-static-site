@@ -1,0 +1,61 @@
+name: release
+run-name: release ${{ inputs.version }}
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to release, e.g. v0.1.0
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: release
+  cancel-in-progress: false
+jobs:
+  validate:
+    uses: ./.github/workflows/validate.yml
+
+  release:
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the tag and release
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check branch and version
+        run: |
+          if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
+            echo "::error::Run this workflow from main, not $GITHUB_REF_NAME"
+            exit 1
+          fi
+          if ! [[ "$VERSION" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Version must look like v1.2.3"
+            exit 1
+          fi
+
+      # The docs and example tell people which tag to install, so they must name this one
+      - name: Check the docs use this version
+        run: |
+          refs=$(grep -rnoE 'eztofu-static-site\.git[^"?]*\?ref=[^" ]+' --include='*.md' --include='*.tf' .)
+          stale=$(grep -vE "\?ref=${VERSION//./\\.}$" <<< "$refs" || true)
+          if [[ -n "$stale" ]]; then
+            echo "$stale"
+            echo "::error::Update these references to $VERSION before releasing"
+            exit 1
+          fi
+
+      - name: Create tag and release
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$VERSION" --silent 2>/dev/null; then
+            echo "::error::Tag $VERSION already exists"
+            exit 1
+          fi
+          gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "$VERSION" --generate-notes
