@@ -91,6 +91,8 @@ resource "aws_cloudfront_origin_access_control" "this" {
 }
 
 resource "aws_cloudfront_distribution" "this" {
+  depends_on = [time_sleep.cloudfront_free_plan]
+
   aliases             = local.domain_hostnames
   comment             = coalesce(var.cloudfront_comment, var.domain_name)
   default_root_object = var.cloudfront_default_root_object
@@ -99,7 +101,7 @@ resource "aws_cloudfront_distribution" "this" {
   is_ipv6_enabled     = var.cloudfront_ipv6_enabled
   price_class         = var.cloudfront_price_class
   tags                = var.tags
-  web_acl_id          = var.cloudfront_web_acl_id
+  web_acl_id          = local.cloudfront_web_acl_arn
 
   # S3 returns 403, not 404, for missing keys because the bucket policy doesn't allow s3:ListBucket
   dynamic "custom_error_response" {
@@ -141,6 +143,111 @@ resource "aws_cloudfront_distribution" "this" {
     minimum_protocol_version = var.cloudfront_minimum_protocol_version
     ssl_support_method       = "sni-only"
   }
+}
+
+# -----------------------------------------------------------------------------
+# CloudFront Free plan
+# The plan needs a web ACL. AWS won't let the distribution drop it, or be deleted, until
+# the subscription is cancelled. The WAF and pricing plan APIs are both in us-east-1.
+# -----------------------------------------------------------------------------
+
+resource "aws_wafv2_web_acl" "cloudfront_free_plan" {
+  count    = var.cloudfront_free_plan_enabled ? 1 : 0
+  provider = aws.us_east_1
+
+  lifecycle {
+    # When the plan is turned off, detach the web ACL from the distribution before deleting it
+    create_before_destroy = true
+    # A new name means a new web ACL, which AWS won't let a subscribed distribution switch to
+    ignore_changes = [name]
+  }
+
+  name        = local.cloudfront_free_plan_name
+  description = "CloudFront Free plan protections for ${var.domain_name}"
+  scope       = "CLOUDFRONT"
+  tags        = var.tags
+
+  default_action {
+    allow {}
+  }
+
+  # The Free plan allows 5 rules
+  rule {
+    name     = "rate-limit"
+    priority = 0
+
+    action {
+      block {}
+    }
+
+    statement {
+      rate_based_statement {
+        aggregate_key_type    = "IP"
+        evaluation_window_sec = 300
+        limit                 = var.cloudfront_free_plan_rate_limit
+      }
+    }
+
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "rate-limit"
+      sampled_requests_enabled   = true
+    }
+  }
+
+  dynamic "rule" {
+    for_each = local.cloudfront_free_plan_managed_rules
+
+    content {
+      name     = rule.value
+      priority = rule.key + 1
+
+      override_action {
+        none {}
+      }
+
+      statement {
+        managed_rule_group_statement {
+          name        = rule.value
+          vendor_name = "AWS"
+        }
+      }
+
+      visibility_config {
+        cloudwatch_metrics_enabled = true
+        metric_name                = rule.value
+        sampled_requests_enabled   = true
+      }
+    }
+  }
+
+  visibility_config {
+    cloudwatch_metrics_enabled = true
+    metric_name                = local.cloudfront_free_plan_name
+    sampled_requests_enabled   = true
+  }
+}
+
+# Sits between the distribution and the subscription so that turning the plan off cancels the
+# subscription, waits for AWS to release the distribution, and only then updates it
+resource "time_sleep" "cloudfront_free_plan" {
+  count = var.cloudfront_free_plan_enabled ? 1 : 0
+
+  destroy_duration = "5m"
+}
+
+resource "aws_pricingplanmanager_subscription" "cloudfront_free_plan" {
+  count    = var.cloudfront_free_plan_enabled ? 1 : 0
+  provider = aws.us_east_1
+
+  depends_on = [time_sleep.cloudfront_free_plan]
+
+  plan_family = "CloudFront"
+  plan_tier   = "FREE"
+  resource_arns = [
+    aws_cloudfront_distribution.this.arn,
+    aws_wafv2_web_acl.cloudfront_free_plan[0].arn,
+  ]
 }
 
 # -----------------------------------------------------------------------------

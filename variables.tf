@@ -156,6 +156,69 @@ variable "cloudfront_error_response_code" {
   }
 }
 
+variable "cloudfront_free_plan_enabled" {
+  description = "Subscribe the distribution to CloudFront's $0/month Free plan and create the WAF web ACL it requires. AWS allows 3 Free plans per account."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.cloudfront_free_plan_enabled || var.cloudfront_web_acl_id == null
+    error_message = "Leave cloudfront_web_acl_id unset when cloudfront_free_plan_enabled is true. The module creates a web ACL that fits the plan."
+  }
+
+  validation {
+    condition     = !(var.cloudfront_free_plan_enabled && var.traffic_shutoff_enabled)
+    error_message = "Set traffic_shutoff_enabled to false when cloudfront_free_plan_enabled is true. The plan has no overage charges, so the shutoff would take the site offline without saving money."
+  }
+
+  # AWS managed policies: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/using-managed-cache-policies.html
+  validation {
+    condition = !var.cloudfront_free_plan_enabled || contains([
+      "08627262-05a9-4f76-9ded-b50ca2e3a84f", # Elemental-MediaPackage
+      "2e54312d-136d-493c-8eb9-b001f22f67d2", # Amplify
+      "4135ea2d-6df8-44a3-9df3-4b5a84be39ad", # CachingDisabled
+      "4cc15a8a-d715-48a4-82b8-cc0b614638fe", # UseOriginCacheControlHeaders-QueryStrings
+      "658327ea-f89d-4fab-a63d-7e88639e58f6", # CachingOptimized
+      "83da9c7e-98b4-4e11-a168-04f0df8e2c65", # UseOriginCacheControlHeaders
+      "b2884449-e4de-46a7-ac36-70bc7f1ddd6d", # CachingOptimizedForUncompressedObjects
+    ], var.cloudfront_cache_policy_id)
+    error_message = "cloudfront_cache_policy_id must be an AWS managed cache policy when cloudfront_free_plan_enabled is true. Custom cache policies need the Business plan."
+  }
+
+  # AWS managed policies: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/using-managed-response-headers-policies.html
+  validation {
+    condition = !var.cloudfront_free_plan_enabled || var.cloudfront_response_headers_policy_id == null ? true : contains([
+      "5cc3b908-e619-4b99-88e5-2cf7f45965bd", # CORS-With-Preflight
+      "60669652-455b-4ae9-85a4-c4c02393f86c", # SimpleCORS
+      "67f7725c-6f97-4210-82d7-5512b31e9d03", # SecurityHeadersPolicy
+      "e61eb60c-9c35-4d20-a928-2b84e02af89c", # CORS-and-SecurityHeadersPolicy
+      "eaab4381-ed33-4a86-88ca-d9558dc6cd63", # CORS-with-preflight-and-SecurityHeadersPolicy
+    ], var.cloudfront_response_headers_policy_id)
+    error_message = "cloudfront_response_headers_policy_id must be an AWS managed policy or null when cloudfront_free_plan_enabled is true. Custom response headers policies need the Business plan."
+  }
+
+  # Hostnames under one root domain always share their last two labels. This can't tell apart
+  # two domains under a suffix such as co.uk, so AWS rejects those at apply time instead.
+  validation {
+    condition = !var.cloudfront_free_plan_enabled || var.domain_aliases == null ? true : alltrue([
+      for alias in var.domain_aliases :
+      regex("[^.]+\\.[^.]+$", alias) == regex("[^.]+\\.[^.]+$", var.domain_name)
+    ])
+    error_message = "Every domain_aliases entry must be under the same root domain as domain_name when cloudfront_free_plan_enabled is true. The plan covers one root domain."
+  }
+}
+
+variable "cloudfront_free_plan_rate_limit" {
+  description = "Requests one IP address can make in 5 minutes before WAF blocks it. Only used when cloudfront_free_plan_enabled is true."
+  type        = number
+  default     = 2000
+
+  validation {
+    condition     = var.cloudfront_free_plan_rate_limit >= 10
+    error_message = "cloudfront_free_plan_rate_limit must be 10 or more, the lowest limit WAF accepts."
+  }
+}
+
 variable "cloudfront_geo_restriction_locations" {
   description = "ISO 3166-1 alpha-2 country codes the geo restriction applies to. Required unless the restriction type is none."
   type        = list(string)

@@ -21,4 +21,7 @@ module "static_site" {
   }
 
   domain_name = local.domain_name
+
+  # $0/month CloudFront and WAF with no overage charges. AWS allows 3 of these per account.
+  # cloudfront_free_plan_enabled = true
 }

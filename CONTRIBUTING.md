@@ -1,7 +1,7 @@
 # Contributing
 
 Open pull requests against `main`. Before you push, run `tofu fmt -recursive`, then
-`tofu init -backend=false` and `tofu validate`.
+`tofu init -backend=false`, `tofu validate` and `tofu test`.
 
 ## Releasing
 

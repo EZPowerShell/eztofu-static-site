@@ -14,5 +14,10 @@ terraform {
       # CloudFront only accepts ACM certificates issued in us-east-1
       configuration_aliases = [aws.us_east_1]
     }
+
+    time = {
+      source  = "hashicorp/time"
+      version = "~> 0.12"
+    }
   }
 }

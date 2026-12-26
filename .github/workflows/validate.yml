@@ -26,6 +26,10 @@ jobs:
           tofu init -backend=false -input=false
           tofu validate
 
+      # Uses a mocked AWS provider, so it needs no credentials
+      - name: tofu test
+        run: tofu test
+
       - name: tofu validate (modules/cloudfront-budget)
         working-directory: modules/cloudfront-budget
         run: |
