@@ -22,7 +22,7 @@ override.tf.json
 .terraformrc
 terraform.rc
 
-# Reusable module: callers own their dependency lock file
+# Lock files belong in the projects that use this module
 .terraform.lock.hcl
 
 # Lambda package built at plan time

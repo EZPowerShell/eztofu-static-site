@@ -1,5 +1,5 @@
 # -----------------------------------------------------------------------------
-# cloudfront-budget — one spend alert covering every CloudFront site in the account
+# One CloudFront spend alert for the whole account
 # -----------------------------------------------------------------------------
 
 resource "aws_budgets_budget" "this" {

@@ -1,5 +1,5 @@
 # -----------------------------------------------------------------------------
-# eztofu-static-site — static site hosting (S3 + CloudFront + ACM + Route 53)
+# Static site hosting with S3, CloudFront, ACM and Route 53
 # -----------------------------------------------------------------------------
 
 # -----------------------------------------------------------------------------
@@ -12,7 +12,7 @@ resource "aws_s3_bucket" "this" {
   tags          = var.tags
 }
 
-# Content is only reachable through CloudFront; the bucket itself is never public
+# CloudFront reads the bucket through OAC, so nothing needs public access
 resource "aws_s3_bucket_public_access_block" "this" {
   bucket = aws_s3_bucket.this.id
 
@@ -29,7 +29,7 @@ resource "aws_s3_bucket_policy" "this" {
   policy = data.aws_iam_policy_document.bucket.json
 }
 
-# Suspended rather than removed when disabled, because S3 cannot un-version a bucket
+# Once versioning has been on, S3 can only suspend it
 resource "aws_s3_bucket_versioning" "this" {
   bucket = aws_s3_bucket.this.id
 
@@ -46,7 +46,7 @@ resource "aws_acm_certificate" "this" {
   count    = local.certificate_create ? 1 : 0
   provider = aws.us_east_1
 
-  # CloudFront must always reference an issued certificate, so the replacement is issued first
+  # A certificate can't be deleted while CloudFront is using it, so create the replacement first
   lifecycle {
     create_before_destroy = true
   }
@@ -62,7 +62,7 @@ resource "aws_acm_certificate" "this" {
 resource "aws_route53_record" "certificate_validation" {
   for_each = local.certificate_create ? toset(local.domain_hostnames) : toset([])
 
-  # Records stay in place across certificate replacements so renewal keeps working
+  # ACM reuses the same record when a hostname's certificate is replaced, so it may already exist
   allow_overwrite = true
   name            = local.certificate_validation[each.key].resource_record_name
   records         = [local.certificate_validation[each.key].resource_record_value]
@@ -101,7 +101,7 @@ resource "aws_cloudfront_distribution" "this" {
   tags                = var.tags
   web_acl_id          = var.cloudfront_web_acl_id
 
-  # S3 returns 403, not 404, for missing keys because OAC has no s3:ListBucket
+  # S3 returns 403, not 404, for missing keys because the bucket policy doesn't allow s3:ListBucket
   dynamic "custom_error_response" {
     for_each = local.cloudfront_error_codes
 
@@ -162,8 +162,9 @@ resource "aws_route53_record" "site" {
 }
 
 # -----------------------------------------------------------------------------
-# Traffic shutoff: alarm -> Lambda disables the distribution, SNS emails
-# CloudFront only publishes metrics in us-east-1, so everything here lives there
+# Traffic shutoff
+# When an alarm fires, Lambda disables the distribution and SNS sends an email.
+# Uses us-east-1 because CloudFront only publishes metrics there.
 # -----------------------------------------------------------------------------
 
 resource "aws_sns_topic" "traffic_shutoff" {
@@ -199,7 +200,7 @@ resource "aws_iam_role_policy" "traffic_shutoff" {
   role   = aws_iam_role.traffic_shutoff[0].id
 }
 
-# Created here because Lambda would otherwise create one that never expires
+# If Lambda creates the log group itself, the logs never expire
 resource "aws_cloudwatch_log_group" "traffic_shutoff" {
   count    = var.traffic_shutoff_enabled ? 1 : 0
   provider = aws.us_east_1
@@ -255,7 +256,7 @@ resource "aws_cloudwatch_metric_alarm" "traffic_shutoff" {
 
   alarm_name        = "${local.traffic_shutoff_name}-${each.key}"
   alarm_description = "Shuts off ${var.domain_name}: more than ${each.value.threshold} ${each.key} in 5 minutes"
-  # The topic is notified directly too, so an email still goes out if the function fails
+  # Alert the topic directly as well, so an email still goes out if the function fails
   alarm_actions = [
     aws_lambda_function.traffic_shutoff[0].arn,
     aws_sns_topic.traffic_shutoff[0].arn,

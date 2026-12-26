@@ -1,8 +1,7 @@
 # cloudfront-budget
 
-Emails you when CloudFront spend for the AWS account passes a monthly limit. It
-ignores every other service, and one budget covers all of your sites, so call it
-**once per account**, not once per site.
+Emails you when CloudFront spend for the AWS account passes a monthly limit. One
+budget covers all of your sites, so add it **once per account**.
 
 ```hcl
 module "cloudfront_budget" {
@@ -12,9 +11,9 @@ module "cloudfront_budget" {
 }
 ```
 
-A budget only sends an email, and billing data can lag by up to a day. It is the
-backstop for slow traffic; use the site module's
-[traffic shutoff](../../README.md#traffic-shutoff) to stop a fast flood.
+It only sends an email, and billing data can be up to a day behind. To take a site
+offline during a traffic flood, use the
+[traffic shutoff](../../README.md#traffic-shutoff).
 
 ## Inputs
 

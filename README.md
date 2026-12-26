@@ -1,18 +1,13 @@
 # eztofu-static-site
 
-Host a static website on AWS with one module block. Give it a domain name and it
-creates a private S3 bucket, a CloudFront distribution that reads from that bucket
-through Origin Access Control, a DNS-validated ACM certificate, and the Route 53
-records that point your domain at CloudFront. Every other setting has a sensible
-default and can be overridden.
+An OpenTofu and Terraform module for hosting a static website on AWS. Give it a
+domain name and it sets up a private S3 bucket, a CloudFront distribution, an ACM
+certificate and the Route 53 records for your domain.
 
-Works with OpenTofu and Terraform.
+![Visitors reach CloudFront over HTTPS using Route 53 DNS and an ACM certificate. CloudFront reads the site from a private S3 bucket. An optional traffic shutoff uses CloudWatch alarms and Lambda to disable CloudFront, and SNS to email you.](docs/architecture.drawio.svg)
 
-```
-viewer ──HTTPS──▶ CloudFront ──OAC (SigV4)──▶ private S3 bucket
-                     ▲
-     Route 53 A/AAAA │ alias        ACM certificate (us-east-1, DNS-validated)
-```
+To edit the diagram, open [`docs/architecture.drawio.svg`](docs/architecture.drawio.svg)
+in [draw.io](https://app.diagrams.net).
 
 ## Usage
 
@@ -39,30 +34,30 @@ module "static_site" {
 }
 ```
 
-That serves `https://example.com` and `https://www.example.com`. Upload your site
-to the `bucket_name` output, for example with `aws s3 sync ./site s3://<bucket_name>/ --delete`.
+This serves `https://example.com` and `https://www.example.com`. The bucket is
+created in your default provider's region. Upload your site to it with:
 
-The `providers` block is required even if your default provider is already in
-us-east-1; in that case pass `aws.us_east_1 = aws`.
+```
+aws s3 sync ./site s3://<bucket_name>/ --delete
+```
 
-A complete example, including a starter site and a GitHub Actions workflow that
-publishes it, is in [`examples/basic`](examples/basic).
+The `providers` block is always required. If your default provider is already in
+us-east-1, pass `aws.us_east_1 = aws`.
+
+See [`examples/basic`](examples/basic) for a complete example with a starter site and
+a GitHub Actions workflow that publishes it.
 
 ## Prerequisites
 
-1. **OpenTofu or Terraform 1.10 or later**, with the AWS provider `~> 5.0`
-   and the archive provider `~> 2.4` (installed by `init`).
-2. **A public Route 53 hosted zone for the domain**, already delegated from your
-   registrar (the registrar's name servers must be the zone's four `NS` values).
-   The module looks the zone up by name, or uses `route53_zone_id` if you pass it.
-   ACM validates the certificate through this zone, so the first apply waits
-   (up to 75 minutes) until delegation works. Not needed if you pass
-   `certificate_arn` and set `route53_records_enabled = false`.
-3. **A globally unique bucket name.** The bucket defaults to the domain name;
-   if someone else already owns a bucket with that name, set `bucket_name`.
-4. **Two AWS provider configurations**: your default one (any region; the bucket
-   is created there) and one aliased `us_east_1`, passed in through `providers`.
-5. **IAM permissions for whoever runs `tofu apply`**:
+1. **OpenTofu or Terraform 1.10 or later**, with version 5 of the AWS provider.
+2. **A public Route 53 hosted zone for the domain.** Set the name servers at your
+   registrar to the zone's four `NS` values before the first apply. ACM validates the
+   certificate through this zone, so the apply waits up to 75 minutes for DNS to work.
+   You don't need a zone if you pass `certificate_arn` and set
+   `route53_records_enabled = false`.
+3. **A globally unique bucket name.** The default is your domain name. If that's
+   taken, set `bucket_name`.
+4. **IAM permissions for whoever runs `tofu apply`**:
 
    | Service | Actions |
    |---|---|
@@ -76,14 +71,14 @@ publishes it, is in [`examples/basic`](examples/basic).
    Limit the S3 actions to the site bucket, and `route53:ChangeResourceRecordSets`
    to the site's hosted zone. `s3:Get*` on `*` can also read your state files.
 
-6. **For automated deploys only**: an IAM role your CI can assume, allowed
+5. **For automated deploys only**: an IAM role your CI can assume, with
    `s3:PutObject`, `s3:DeleteObject` and `s3:ListBucket` on the bucket and
    `cloudfront:CreateInvalidation` on the distribution. See
    [`examples/basic`](examples/basic) for a GitHub Actions setup.
 
 ## Configuration
 
-Only `domain_name` is required. Everything else is optional.
+Only `domain_name` is required. A few of the optional settings:
 
 ```hcl
 module "static_site" {
@@ -104,7 +99,7 @@ module "static_site" {
   cloudfront_geo_restriction_locations = ["US", "CA"]
   cloudfront_geo_restriction_type      = "whitelist"
 
-  # Take the site offline and email you if traffic floods
+  # Take the site offline and email you if traffic spikes
   traffic_shutoff_email   = "you@example.com"
   traffic_shutoff_enabled = true
 
@@ -123,32 +118,32 @@ module "static_site" {
 | Use a specific hosted zone and skip the lookup | `route53_zone_id = "Z..."` |
 | DNS hosted outside Route 53 | `certificate_arn = "..."`, `route53_records_enabled = false`, then CNAME your hostnames to the `cloudfront_domain_name` output |
 | Single-page app that routes every path to `index.html` | `cloudfront_error_page_path = "/index.html"`, `cloudfront_error_response_code = 200` |
-| Lower cost, North America and Europe only | default (`PriceClass_100`) |
+| Lowest cost, with edge locations in North America and Europe only | default (`PriceClass_100`) |
 | Faster for visitors worldwide | `cloudfront_price_class = "PriceClass_All"` |
-| Cap the cost of a traffic flood | `traffic_shutoff_enabled = true`, `traffic_shutoff_email = "you@example.com"` ([details](#traffic-shutoff)) |
+| Limit the cost of a traffic flood | `traffic_shutoff_enabled = true`, `traffic_shutoff_email = "you@example.com"` ([details](#traffic-shutoff)) |
 | Get an email when CloudFront starts costing money | Call [`modules/cloudfront-budget`](modules/cloudfront-budget) once per account |
 | No security headers | `cloudfront_response_headers_policy_id = null` |
 
 ### Traffic shutoff
 
-CloudFront bills for traffic with no spending cap. With `traffic_shutoff_enabled = true`,
-two CloudWatch alarms watch the distribution, and if either passes its threshold in a
-5-minute window a Lambda function disables the distribution and you get an email.
+Pay-as-you-go CloudFront has no spending cap. Set `traffic_shutoff_enabled = true` to
+take the site offline and get an email when bytes or requests pass a threshold within
+5 minutes.
 
-- **Confirm the subscription.** AWS emails a confirmation link after the first apply;
-  until you click it, no alerts reach you. The shutoff itself works either way.
-- **It is not instant.** Allow roughly 5-15 minutes for metrics, the alarm and
-  CloudFront's own rollout. Traffic served in that time is still billed.
-- **The site stays offline until you bring it back**, from the CloudFront console or with
-  a new apply. Any apply re-enables it, so pause automated applies during an attack.
+- **Confirm the subscription.** AWS emails you a link after the first apply, and you
+  won't get alerts until you click it. The shutoff works either way.
+- **It is not instant.** It takes roughly 5-15 minutes, and you still pay for traffic
+  served in that time.
+- **The site stays offline until you bring it back.** Enable the distribution in the
+  CloudFront console or run a new apply. Any apply re-enables it, so pause automated applies during an attack.
 - **Anyone able to send enough traffic can take the site offline.** Use a WAF rate limit
-  or a CloudFront flat-rate plan instead for sites that must stay up.
-- **It does not catch slow floods** that stay under the thresholds. Add the
-  [`cloudfront-budget`](modules/cloudfront-budget) module once per account as a backstop.
-- **Cost:** two CloudWatch alarms per site. The Lambda function and emails are
-  effectively free at this volume.
+  or a CloudFront flat-rate plan instead if the site must stay up.
+- **It misses slow floods** that stay under the thresholds. Add the
+  [`cloudfront-budget`](modules/cloudfront-budget) module once per account to catch those.
+- **You pay for two CloudWatch alarms per site.** The Lambda function and emails cost
+  next to nothing.
 
-Test it once, which really does take the site offline:
+To test it, run this with your own alarm name. It takes the site offline for real:
 
 ```
 aws cloudwatch set-alarm-state --region us-east-1 \
@@ -191,10 +186,6 @@ aws cloudwatch set-alarm-state --region us-east-1 \
 | `traffic_shutoff_enabled` | Take the site offline when traffic passes either threshold. | `bool` | `false` | no |
 | `traffic_shutoff_requests_threshold` | Requests in 5 minutes above which the site is shut off. | `number` | `250000` | no |
 
-Inputs are validated at plan time: hostnames, bucket names, ARNs, enum values,
-and combinations such as a geo restriction type without countries all fail
-before anything is created.
-
 ## Outputs
 
 | Name | Description |
@@ -225,18 +216,17 @@ before anything is created.
 
 ## Notes
 
-- **Missing pages return 404, not 403.** The bucket policy grants CloudFront
-  `s3:GetObject` only, so S3 answers 403 for a missing key; the module maps both
-  403 and 404 to `cloudfront_error_page_path` with `cloudfront_error_response_code`.
-- **Subdirectory index pages are not rewritten.** `default_root_object` only
-  applies to `/`. Link to `about.html` rather than `about/`, or attach a
-  CloudFront Function yourself if you need directory indexes.
+- **Missing pages return 404, not 403.** S3 returns 403 for a missing file because
+  CloudFront can't list the bucket. The module returns `cloudfront_error_page_path` with
+  `cloudfront_error_response_code` for both 403 and 404.
+- **`index.html` only works at the site root.** Link to `about.html`, because `about/`
+  won't load `about/index.html`.
 - **Certificate renewal is automatic** as long as the validation records stay in
   the hosted zone.
-- **Deploys need a cache invalidation.** The default cache policy caches objects
-  for up to a day; run `aws cloudfront create-invalidation --paths "/*"` after
-  uploading (the example workflow does this).
+- **Deploys need a cache invalidation.** CloudFront caches files for a day by
+  default. Run `aws cloudfront create-invalidation --distribution-id <id> --paths "/*"`
+  after uploading. The example workflow does this for you.
 - **Security headers are on by default**, using the AWS managed SecurityHeadersPolicy.
-  It sends HSTS, so browsers that have visited will insist on HTTPS for a year, and it
-  blocks other sites from framing yours. It does not set a Content-Security-Policy.
-- **Destroying** fails while the bucket has objects unless `bucket_force_destroy = true`.
+  It sends HSTS, so returning visitors' browsers only use HTTPS for a year, and it stops
+  other sites from framing yours. It does not set a Content-Security-Policy.
+- **Destroy fails while the bucket has files in it**, unless `bucket_force_destroy = true`.
